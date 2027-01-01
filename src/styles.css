@@ -284,3 +284,15 @@ input[type=number] { min-height: 44px; width: 11rem; padding: 0 12px; background
   .status-body { grid-template-columns: 1fr; }
   .status-body .mini { padding: 10px 0 0; border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* ---------- raw live monitor ---------- */
+.raw-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.raw-stats > div { display: grid; gap: 4px; align-content: start; justify-items: start; }
+.rawlog { display: grid; gap: 2px; max-height: 360px; overflow: auto; font-size: 12px; }
+.rawlog li { display: grid; grid-template-columns: 5.5rem 3rem 3.5rem minmax(0, 1fr); gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line); animation: rise 0.25s var(--ease) both; }
+.rawlog code { font-family: var(--mono); word-break: break-all; color: var(--text); }
+.rawlog .lt, .rawlog .lu, .rawlog .lb { font-family: var(--mono); color: var(--muted); }
+.rawlog .empty-log { display: block; color: var(--muted); font-size: 14px; padding: 12px 0; }
+.watch { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px; margin-top: 16px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+@media (max-width: 900px) { .raw-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .raw-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rawlog li { grid-template-columns: 5rem 2.5rem minmax(0, 1fr); } .rawlog .lb { display: none; } }

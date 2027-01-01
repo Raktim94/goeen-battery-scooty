@@ -17,6 +17,10 @@ The scooter advertises as `Goeen-BLE_xxxxxx`. A read-only probe found (details i
 
 So **live values from the scooter cannot be shown yet**. The app does not guess commands. To get it decoded, capture the official Goeen app's Bluetooth traffic on your own Android phone (steps in `docs/GOEEN-DISCOVERY.md`) and share the log; a read-only adapter can then be written and tested.
 
+## See it live now (Mac helper)
+
+`scooter-bms` also starts a small read-only Bluetooth helper on this Mac. In the app open **Connect → Mac helper → Scan nearby**, pick the Goeen device, then **Watch live**. It shows the real link (status, how often the module hangs up, what it says about itself, every byte it sends). It works even when Chrome says Bluetooth is disabled. The helper has no write endpoint and only answers pages from `localhost`.
+
 ## Mac: install and run
 
 Needs Node.js 24+ and Google Chrome or Microsoft Edge (Safari has no Web Bluetooth).

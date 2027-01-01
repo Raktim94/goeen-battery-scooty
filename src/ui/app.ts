@@ -4,6 +4,7 @@ import { adapterById } from '../protocol/registry';
 import { Session, friendlyError, type SessionSnapshot } from '../session/session';
 import { samplesToCsv } from '../storage/csv';
 import { clearSamples, countSamples, loadSettings, pruneOlderThan, saveSettings, samplesSince, type Settings } from '../storage/db';
+import { bridgeStatus, bridgeTransport } from '../transport/bridge';
 import { nativeTransport } from '../transport/native';
 import type { DeviceInfo, Transport } from '../transport/transport';
 import { webTransport } from '../transport/web';
@@ -11,11 +12,12 @@ import { dashboardView } from './dashboard';
 import { discoverView, type DiscoverState } from './discover';
 import { esc, morph } from './dom';
 import { saveTextFile } from './files';
+import { rawView } from './raw';
 import { ago } from './format';
 import { historyView, type HistoryState } from './history';
 import { settingsView } from './settings';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 type Route = 'dash' | 'discover' | 'history' | 'settings';
 
 const ICONS: Record<Route, string> = {
@@ -28,7 +30,8 @@ const NAV: [Route, string][] = [['dash', 'Battery'], ['discover', 'Connect'], ['
 
 export class App {
   private session = new Session();
-  private transport: Transport = Capacitor.isNativePlatform() ? nativeTransport : webTransport;
+  private transport: Transport = Capacitor.isNativePlatform() ? nativeTransport : localStorage.getItem('scooter-bms.method') === 'helper' ? bridgeTransport : webTransport;
+  private helper: { ok: boolean; reason?: string } | undefined;
   private route: Route = 'dash';
   private settings: Settings = loadSettings();
   private storedCount = 0;
@@ -50,7 +53,13 @@ export class App {
     void pruneOlderThan(this.settings.retentionDays).catch(() => undefined);
     const hash = location.hash.slice(1) as Route;
     if (['dash', 'discover', 'history', 'settings'].includes(hash)) this.route = hash;
+    if (this.transport.id === 'bridge') void this.checkHelper();
     this.render();
+  }
+
+  private async checkHelper(): Promise<void> {
+    this.helper = await bridgeStatus();
+    this.schedule();
   }
 
   private schedule(): void {
@@ -79,6 +88,7 @@ export class App {
     const now = Date.now();
     const sim = s.source === 'demo';
     const live = s.source === 'live' && s.status === 'connected';
+    const raw = s.source === 'raw';
     const nav = NAV.map(
       ([r, label]) =>
         `<button class="nav-item ${r === this.route ? 'on' : ''}" data-act="nav" data-route="${r}" ${r === this.route ? 'aria-current="page"' : ''}>
@@ -89,7 +99,9 @@ export class App {
       ? `<div class="banner sim" role="status"><span><b>Demo mode.</b> Everything below is simulated, not your scooter.</span></div>`
       : s.status === 'reconnecting'
         ? `<div class="banner warn" role="status">${esc(s.error ?? 'Reconnecting…')}</div>`
-        : live
+        : raw
+          ? `<div class="banner live" role="status"><i class="dot ${s.status === 'connected' ? 'ok pulse' : ''}"></i><span>Live monitor (raw): ${esc(s.device?.name ?? 'device')}${s.lastFrameAt ? ` · last message ${ago(s.lastFrameAt, now)}` : ''}</span></div>`
+          : live
           ? `<div class="banner live" role="status"><i class="dot ok pulse"></i><span>Live from ${esc(s.device?.name ?? 'battery')}${s.lastFrameAt ? ` · updated ${ago(s.lastFrameAt, now)}` : ''}</span></div>`
           : '';
 
@@ -102,7 +114,7 @@ export class App {
       this.route === 'dash'
         ? this.dashBody(s, now)
         : this.route === 'discover'
-          ? discoverView(this.transport, s, this.discover)
+          ? discoverView(this.transport, s, this.discover, this.helper, !Capacitor.isNativePlatform())
           : this.route === 'history'
             ? historyView(this.history, now, this.settings.keepHistory)
             : settingsView(this.settings, this.storedCount, VERSION);
@@ -125,6 +137,7 @@ export class App {
       return `<div class="empty-state"><h2>Could not connect</h2><p>${esc(s.error ?? 'Unknown error')}</p>
         <div class="row"><button class="btn primary" data-act="nav" data-route="discover">Open Connect</button><button class="btn" data-act="demo">Try demo instead</button></div></div>`;
     }
+    if (s.source === 'raw') return rawView(s, now);
     if (s.source === 'none' || s.status === 'idle') {
       return `<div class="empty-state"><h2>No battery connected</h2>
         <p>Connect to your scooter’s battery over Bluetooth to see charge, voltage, each cell, temperature and warnings. Only values the battery really reports are shown.</p>
@@ -173,6 +186,12 @@ export class App {
         case 'disconnect':
           await this.session.disconnect();
           break;
+        case 'method':
+          this.transport = el.dataset.m === 'helper' ? bridgeTransport : webTransport;
+          localStorage.setItem('scooter-bms.method', el.dataset.m!);
+          this.discover = { ...this.discover, devices: new Map(), selectedId: undefined, error: undefined };
+          if (el.dataset.m === 'helper') await this.checkHelper();
+          break;
         case 'scan':
           await this.scan();
           break;
@@ -186,6 +205,9 @@ export class App {
           break;
         case 'inspect':
           await this.inspect();
+          break;
+        case 'watch':
+          await this.watch();
           break;
         case 'try':
           await this.tryAdapter(el.dataset.adapter!);
@@ -234,11 +256,12 @@ export class App {
         (d) => {
           this.discover.devices.set(d.id, d);
           if (this.transport.id === 'web') this.discover.selectedId = d.id;
+          if (this.transport.id !== 'web' && /goeen/i.test(d.name ?? '') && !this.discover.selectedId) this.discover.selectedId = d.id;
           this.schedule();
         },
         signal,
       );
-      if (this.transport.id === 'native') setTimeout(() => this.scanAbort?.abort(), 20_000);
+      if (this.transport.id !== 'web') setTimeout(() => this.scanAbort?.abort(), 20_000);
       await run;
     } catch (err) {
       const m = err instanceof Error ? err.message : String(err);
@@ -266,6 +289,18 @@ export class App {
       this.discover.error = friendlyError(err instanceof Error ? err.message : String(err));
     } finally {
       this.discover.inspecting = false;
+    }
+  }
+
+  private async watch(): Promise<void> {
+    const dev = this.selected();
+    if (!dev) return;
+    this.discover.error = undefined;
+    this.go('dash');
+    try {
+      await this.session.monitorRaw(this.transport, dev);
+    } catch {
+      /* session.snapshot carries the error for the dashboard */
     }
   }
 

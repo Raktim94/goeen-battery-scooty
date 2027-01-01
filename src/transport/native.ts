@@ -64,6 +64,9 @@ export const nativeTransport: Transport = {
           BleClient.write(deviceId, service, characteristic, dv),
         );
       },
+      async read(service, characteristic) {
+        return toBytes(await BleClient.read(deviceId, service, characteristic));
+      },
       async readRssi() {
         try {
           return await BleClient.readRssi(deviceId);

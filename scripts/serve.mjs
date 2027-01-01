@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { extname, join, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { handleBridge } from './bridge.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
@@ -18,6 +19,7 @@ if (!existsSync(join(dist, 'index.html'))) {
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 
 createServer(async (req, res) => {
+  if (await handleBridge(req, res, port)) return;
   let p = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
   let file = join(dist, p);
   if (!file.startsWith(dist)) { res.writeHead(403).end(); return; }

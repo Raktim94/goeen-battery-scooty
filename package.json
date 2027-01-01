@@ -1,6 +1,6 @@
 {
   "name": "scooter-bms",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Monitoring-only Bluetooth dashboard for electric-scooter battery management systems",
@@ -29,5 +29,8 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
+  },
+  "optionalDependencies": {
+    "@stoprocent/noble": "^2.8.0"
   }
 }

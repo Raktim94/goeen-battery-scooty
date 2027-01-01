@@ -15,10 +15,19 @@ export interface DiscoverState {
   onlyNamed: boolean;
 }
 
-function permissions(t: Transport): string {
+function permissions(t: Transport, helper: { ok: boolean; reason?: string } | undefined, canChoose: boolean): string {
   const sup = t.supported();
+  const chooser = canChoose
+    ? `<div class="seg" role="group" aria-label="Connection method"><button class="${t.id === 'web' ? 'on' : ''}" data-act="method" data-m="chrome" aria-pressed="${t.id === 'web'}">Chrome Bluetooth</button><button class="${t.id === 'bridge' ? 'on' : ''}" data-act="method" data-m="helper" aria-pressed="${t.id === 'bridge'}">Mac helper</button></div>
+       <p class="help">Use <b>Mac helper</b> if Chrome says Bluetooth is disabled or blocked. It runs on this Mac while the app is running, reads only, and never sends anything to the scooter.</p>
+       ${t.id === 'bridge' ? (helper ? (helper.ok ? '<p class="ok-line"><i class="dot ok"></i>Mac helper is ready.</p>' : `<p class="callout bad" role="alert">${esc(helper.reason ?? 'Helper not available')}</p>`) : '<p class="muted">Checking the helper…</p>') : ''}`
+    : '';
   const steps =
-    t.id === 'web'
+    t.id === 'bridge'
+      ? `<li>Switch the scooter on and stand within a few metres.</li>
+         <li>The first time, macOS may ask to allow Bluetooth for Terminal: choose Allow.</li>
+         <li>Close the scooter's own phone app so it is not holding the connection.</li>`
+      : t.id === 'web'
       ? `<li>Use <b>Google Chrome</b> or <b>Microsoft Edge</b> on your Mac. Safari cannot do this.</li>
          <li>Keep the address as <code>http://localhost:4173</code>.</li>
          <li>Turn on Bluetooth in the Mac menu bar and switch the scooter on.</li>
@@ -29,7 +38,8 @@ function permissions(t: Transport): string {
          <li>Close the scooter’s own app first. Many batteries accept only one connection at a time.</li>
          <li>Do not pair the battery in Android settings unless the maker says to.</li>`;
   return `<section class="card wide"><div class="card-head"><h2>1 · Before you start</h2></div>
-    ${sup.ok ? '' : `<p class="callout bad" role="alert">${esc(sup.reason ?? '')}</p>`}
+    ${chooser}
+    ${sup.ok || t.id === 'bridge' ? '' : `<p class="callout bad" role="alert">${esc(sup.reason ?? '')}</p>`}
     <ul class="steps">${steps}</ul></section>`;
 }
 
@@ -56,7 +66,7 @@ function deviceList(t: Transport, d: DiscoverState): string {
     ? `<p class="skeleton-line"></p><p class="muted">Scanning… nothing found yet. The scooter must be switched on.</p>`
     : `<p class="empty">${t.id === 'web' ? 'Press “Choose device…” and pick your scooter’s battery in the Chrome window.' : 'No devices yet. Press “Scan nearby”.'}</p>`;
   return `<section class="card wide"><div class="card-head"><h2>2 · Find your battery</h2>${btn}</div>
-    ${t.id === 'native' ? `<label class="check"><input type="checkbox" data-set="onlyNamed" ${d.onlyNamed ? 'checked' : ''}> Hide devices with no name</label>` : ''}
+    ${t.id !== 'web' ? `<label class="check"><input type="checkbox" data-set="onlyNamed" ${d.onlyNamed ? 'checked' : ''}> Hide devices with no name</label>` : ''}
     ${list.length ? `<ul class="devs">${rows}</ul>` : empty}</section>`;
 }
 
@@ -84,6 +94,8 @@ function inspect(s: SessionSnapshot, d: DiscoverState): string {
     <p class="help">Inspecting only reads the list of what the device offers. Nothing is sent to it.</p>
     ${d.inspecting ? '<p class="skeleton-line"></p><p class="skeleton-line short"></p>' : services}
     ${s.gatt && s.gatt.length && !ADAPTERS.some((a) => s.gatt!.some((g) => g.uuid === a.serviceUuid)) ? `<p class="callout warn" role="status">None of the protocols this app knows fit this device, so it cannot show live readings from it yet. It will not guess commands. Download the diagnostic report (step 4); it lists exactly what the device offers.</p>` : ''}
+    <div class="watch"><div><b>Watch it live</b><div class="muted">Connects and shows the raw link: status, what the device says about itself, and every byte it sends. Read-only, nothing is written.</div></div>
+      <button class="btn primary" data-act="watch" ${s.status === 'connecting' ? 'disabled' : ''}>Watch live</button></div>
     <h3>Protocols this app knows</h3>
     <p class="help">“Try reading data” sends only fixed read-only requests, never settings. A protocol is marked unverified until decoded on real hardware.</p>
     <ul class="devs">${adapters}</ul></section>`;
@@ -96,7 +108,7 @@ function exportCard(d: DiscoverState): string {
     <label class="check"><input type="checkbox" data-set="includeIds" ${d.includeIds ? 'checked' : ''}> Include the real device name and ID (masked when off)</label></section>`;
 }
 
-export function discoverView(t: Transport, s: SessionSnapshot, d: DiscoverState): string {
-  return `<div class="dash discover">${permissions(t)}${deviceList(t, d)}${inspect(s, d)}${exportCard(d)}
+export function discoverView(t: Transport, s: SessionSnapshot, d: DiscoverState, helper: { ok: boolean; reason?: string } | undefined, canChoose: boolean): string {
+  return `<div class="dash discover">${permissions(t, helper, canChoose)}${deviceList(t, d)}${inspect(s, d)}${exportCard(d)}
     ${d.error ? `<p class="callout bad wide" role="alert">${esc(d.error)}</p>` : ''}</div>`;
 }

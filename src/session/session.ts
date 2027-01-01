@@ -7,7 +7,7 @@ import { addSample, loadSettings, pruneOlderThan, type Sample } from '../storage
 import { CANDIDATE_SERVICES, hex, type DeviceInfo, type GattService, type Link, type Transport } from '../transport/transport';
 
 export type Status = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
-export type Source = 'none' | 'live' | 'demo';
+export type Source = 'none' | 'live' | 'demo' | 'raw';
 export type LinkQuality = 'good' | 'fair' | 'poor' | 'unknown';
 
 export interface TrendPoint {
@@ -18,7 +18,26 @@ export interface TrendPoint {
   temp?: number;
 }
 
+export interface RawLogLine {
+  t: number;
+  uuid: string;
+  hex: string;
+  len: number;
+}
+
+/** State of the raw live monitor: what the device is doing, before any protocol decoding. */
+export interface RawState {
+  connectedAt?: number;
+  drops: number;
+  frames: number;
+  bytes: number;
+  info: Record<string, string>;
+  log: RawLogLine[];
+  listening: string[];
+}
+
 export interface SessionSnapshot {
+  raw?: RawState;
   trend: TrendPoint[];
   status: Status;
   source: Source;
@@ -56,6 +75,7 @@ export class Session {
   private frames: RawFrame[] = [];
   private sim?: Simulator;
   private profile: Profile = {};
+  private rawMode = false;
 
   setProfile(p: Profile): void {
     this.profile = p;
@@ -241,21 +261,29 @@ export class Session {
   private onDrop(): void {
     this.clearTimers();
     this.link = undefined;
-    if (!this.wantConnected || !this.s.device || !this.s.adapter) {
+    const dev = this.s.device;
+    if (!this.wantConnected || !dev) {
       if (this.s.status !== 'idle') this.set({ status: 'idle' });
       return;
     }
-    void this.reconnect(this.s.device, this.s.adapter);
+    if (this.rawMode) {
+      const raw = this.s.raw!;
+      this.set({ raw: { ...raw, drops: raw.drops + 1, connectedAt: undefined } });
+      void this.reconnect(() => this.openRaw(dev));
+    } else if (this.s.adapter) {
+      const adapter = this.s.adapter;
+      void this.reconnect(() => this.open(dev, adapter));
+    }
   }
 
-  private async reconnect(device: DeviceInfo, adapter: ProtocolAdapter): Promise<void> {
+  private async reconnect(reopen: () => Promise<void>): Promise<void> {
     for (const delay of RECONNECT_DELAYS) {
       if (!this.wantConnected) return;
       this.set({ status: 'reconnecting', error: 'Connection lost. Trying to reconnect…' });
       await sleep(delay);
       if (!this.wantConnected) return;
       try {
-        await this.open(device, adapter);
+        await reopen();
         return;
       } catch {
         /* try again with the next delay */
@@ -263,6 +291,78 @@ export class Session {
     }
     this.wantConnected = false;
     this.fail(new Error('Could not reconnect. Make sure the scooter is on and within about 5 metres, then connect again.'));
+  }
+
+  /* ---------- raw live monitor ---------- */
+
+  /**
+   * Connect and show what the device does, with no protocol decoding. Only passive actions:
+   * read the standard Device Information strings, enable notifications, and listen. Nothing is written.
+   */
+  async monitorRaw(transport: Transport, device: DeviceInfo): Promise<void> {
+    await this.disconnect();
+    this.wantConnected = true;
+    this.rawMode = true;
+    this.transport = transport;
+    this.frames = [];
+    const raw: RawState = { drops: 0, frames: 0, bytes: 0, info: {}, log: [], listening: [] };
+    this.set({ ...Session.empty(), status: 'connecting', source: 'raw', device, raw });
+    try {
+      await this.openRaw(device);
+    } catch (e) {
+      this.wantConnected = false;
+      this.fail(e);
+      throw e;
+    }
+  }
+
+  private async openRaw(device: DeviceInfo): Promise<void> {
+    const link = await this.transport!.connect(device.id, () => this.onDrop(), CANDIDATE_SERVICES);
+    this.link = link;
+    const gatt = await link.services();
+    const info: Record<string, string> = { ...(this.s.raw?.info ?? {}) };
+    const INFO: [string, string][] = [
+      ['2a29', 'Manufacturer'],
+      ['2a24', 'Model'],
+    ];
+    const DIS = '0000180a-0000-1000-8000-00805f9b34fb';
+    if (gatt.some((g) => g.uuid === DIS)) {
+      for (const [short, label] of INFO) {
+        try {
+          const b = await link.read(DIS, `0000${short}-0000-1000-8000-00805f9b34fb`);
+          info[label] = new TextDecoder().decode(b).replace(/[^\x20-\x7e]/g, '');
+        } catch {
+          /* optional */
+        }
+      }
+    }
+    const listening: string[] = [];
+    for (const g of gatt) {
+      if (g.uuid.startsWith('00001812')) continue; // HID: subscribing can trigger OS pairing
+      for (const c of g.characteristics) {
+        if (!c.properties.some((p) => p === 'notify' || p === 'indicate')) continue;
+        try {
+          await link.subscribe(g.uuid, c.uuid, (b) => this.onRaw(c.uuid, b));
+          listening.push(c.uuid);
+        } catch (e) {
+          this.note(`could not listen on ${c.uuid}: ${(e as Error).message}`);
+        }
+      }
+    }
+    const raw = this.s.raw!;
+    this.set({ status: 'connected', gatt, error: undefined, raw: { ...raw, info, listening, connectedAt: Date.now() } });
+  }
+
+  private onRaw(uuid: string, b: Uint8Array): void {
+    const now = Date.now();
+    const raw = this.s.raw;
+    if (!raw) return;
+    const line: RawLogLine = { t: now, uuid: uuid.slice(4, 8), hex: hex(b), len: b.length };
+    this.frames.push({ t: now, dir: 'rx', hex: line.hex });
+    this.set({
+      lastFrameAt: now,
+      raw: { ...raw, frames: raw.frames + 1, bytes: raw.bytes + b.length, log: [line, ...raw.log].slice(0, 80) },
+    });
   }
 
   /* ---------- demo ---------- */
@@ -286,6 +386,7 @@ export class Session {
 
   async disconnect(): Promise<void> {
     this.wantConnected = false;
+    this.rawMode = false;
     this.clearTimers();
     const link = this.link;
     this.link = undefined;

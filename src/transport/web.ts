@@ -9,6 +9,7 @@ interface WbChar {
   startNotifications(): Promise<WbChar>;
   addEventListener(t: 'characteristicvaluechanged', l: (e: Event) => void): void;
   removeEventListener(t: 'characteristicvaluechanged', l: (e: Event) => void): void;
+  readValue(): Promise<DataView>;
   writeValueWithoutResponse?(v: BufferSource): Promise<void>;
   writeValue?(v: BufferSource): Promise<void>;
   writeValueWithResponse?(v: BufferSource): Promise<void>;
@@ -121,6 +122,12 @@ export const webTransport: Transport = {
           await c.writeValueWithoutResponse(bytes as BufferSource);
         else if (c.writeValueWithResponse) await c.writeValueWithResponse(bytes as BufferSource);
         else await c.writeValue!(bytes as BufferSource);
+      },
+      async read(service, characteristic) {
+        const s = await server.getPrimaryService(service);
+        const c = await s.getCharacteristic(characteristic);
+        const v = await c.readValue();
+        return new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength));
       },
       async readRssi() {
         return undefined; // Web Bluetooth does not expose RSSI for a connected device

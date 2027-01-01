@@ -20,6 +20,7 @@ export interface Link {
   services(): Promise<GattService[]>;
   subscribe(service: string, characteristic: string, cb: (bytes: Uint8Array) => void): Promise<void>;
   write(service: string, characteristic: string, bytes: Uint8Array): Promise<void>;
+  read(service: string, characteristic: string): Promise<Uint8Array>;
   readRssi(): Promise<number | undefined>;
   disconnect(): Promise<void>;
 }
@@ -31,7 +32,7 @@ export interface TransportSupport {
 }
 
 export interface Transport {
-  id: 'web' | 'native';
+  id: 'web' | 'native' | 'bridge';
   label: string;
   supported(): TransportSupport;
   /**
