@@ -1,0 +1,33 @@
+{
+  "name": "scooter-bms",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Monitoring-only Bluetooth dashboard for electric-scooter battery management systems",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "start": "node scripts/serve.mjs",
+    "test": "vitest run",
+    "android:sync": "npm run build && cap sync android",
+    "android:aab": "bash scripts/build-aab.sh"
+  },
+  "dependencies": {
+    "@capacitor-community/bluetooth-le": "^9.0.0",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.3",
+    "@fontsource-variable/jetbrains-mono": "^6.0.2",
+    "@fontsource-variable/onest": "^6.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "@types/node": "^26.6.12",
+    "sharp": "^0.35.6",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
