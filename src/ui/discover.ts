@@ -53,11 +53,13 @@ function deviceList(t: Transport, d: DiscoverState): string {
       : d.scanning
         ? `<button class="btn" data-act="stop-scan">Stop scanning</button>`
         : `<button class="btn primary" data-act="scan" ${t.supported().ok ? '' : 'disabled'}>Scan nearby</button>`;
-  const rows = list
+  const known = (x: DeviceInfo) => findAdapters({ name: x.name, services: x.services }).length > 0;
+  const rows = [...list]
+    .sort((a, b) => Number(known(b)) - Number(known(a)))
     .map((x) => {
       const hint = findAdapters({ name: x.name, services: x.services });
       return `<li class="dev ${x.id === d.selectedId ? 'sel' : ''}">
-        <div><b>${esc(x.name ?? 'Unnamed device')}</b>${hint.length ? ' <span class="tag tag-warn">Name looks like a known BMS</span>' : ''}
+        <div><b>${esc(x.name ?? 'Unnamed device')}</b>${hint.length ? ' <span class="tag tag-warn">Battery BMS: supported</span>' : ''}
         <div class="muted mono">${esc(x.id.length > 20 ? x.id.slice(0, 8) + '…' + x.id.slice(-4) : x.id)}${x.rssi !== undefined ? ` · ${x.rssi} dBm` : ''}</div></div>
         <button class="btn" data-act="select" data-id="${esc(x.id)}" ${d.inspecting ? 'disabled' : ''}>${x.id === d.selectedId ? 'Selected' : 'Select'}</button></li>`;
     })

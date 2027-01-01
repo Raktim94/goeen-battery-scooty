@@ -37,3 +37,8 @@ A second Bluetooth device sits next to the scooter, named like `512-260818-xxxxx
 - The adapter stays marked **unverified** until the owner confirms the numbers match the official Goeen app.
 
 The `Goeen-BLE_xxxxxx` module is a separate device (vendor services `fff0` and `ae00`) and is still undecoded.
+
+
+## Update: the `Goeen-BLE` module is probably a Bluetooth speaker (2027-01-02)
+
+The owner believes `Goeen-BLE_xxxxxx` is the scooter's Bluetooth speaker. That fits what was seen: it advertises HID (`0x1812`), reports manufacturer `POLYC`, and stays silent without a request. It is not a battery source, so the app does not try to decode it. The battery BMS (`512-...`, service `ff00`) is the device to select; the scan list now shows it first, tagged "Battery BMS: supported".
