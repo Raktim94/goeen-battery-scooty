@@ -1,5 +1,6 @@
 // Local Bluetooth helper for the Mac. READ-ONLY: it scans, connects, reads, and listens.
-// It has no write endpoint at all. Only reachable from this machine and only by pages
+// The one write endpoint only accepts two fixed JBD "read" request frames (allowlist below);
+// anything else is refused. Only reachable from this machine and only by pages
 // served from the same origin (checked on every request).
 import { Buffer } from 'node:buffer';
 
@@ -17,6 +18,9 @@ async function ble() {
   if (!(await ready)) throw new Error('Bluetooth is off, or this app is not allowed to use it (System Settings → Privacy & Security → Bluetooth).');
   return noble;
 }
+
+// Exact frames that may ever be sent: JBD/Xiaoxiang READ (0xA5) of basic info and of cell voltages.
+const ALLOWED_WRITES = new Set(['dda50300fffd77', 'dda50400fffc77']);
 
 const clients = new Set();
 const push = (ev) => {
@@ -74,12 +78,16 @@ export async function handleBridge(req, res, port) {
     if (url.pathname === '/ble/scan') {
       if (!scanning) {
         n.on('discover', (p) => {
+          // names often arrive in a second advertisement: report again when a name first appears
+          const prev = seen.get(p.id);
+          const name = p.advertisement.localName;
           seen.set(p.id, p);
+          if (prev && (prev.advertisement.localName || !name)) return;
           push({ type: 'device', id: p.id, name: p.advertisement.localName, rssi: p.rssi, services: (p.advertisement.serviceUuids ?? []).map(uuid128) });
         });
         scanning = 'listening';
       }
-      await n.startScanningAsync([], false);
+      await n.startScanningAsync([], true);
       setTimeout(() => n.stopScanningAsync().catch(() => {}), Math.min(60, b.seconds ?? 20) * 1000);
       json(200, { ok: true });
     } else if (url.pathname === '/ble/stop') {
@@ -111,11 +119,18 @@ export async function handleBridge(req, res, port) {
         await c.subscribeAsync();
         json(200, { ok: true });
       }
+    } else if (url.pathname === '/ble/write') {
+      const hex = String(b.hex ?? '').toLowerCase();
+      if (!ALLOWED_WRITES.has(hex)) { json(403, { error: 'Refused: this helper only sends fixed read requests.' }); return true; }
+      const c = conns.get(b.id)?.chars.get(`${short(b.service)}/${short(b.characteristic)}`);
+      if (!c) throw new Error('Not connected to that characteristic.');
+      await c.writeAsync(Buffer.from(hex, 'hex'), !c.properties.includes('write'));
+      json(200, { ok: true });
     } else if (url.pathname === '/ble/disconnect') {
       await conns.get(b.id)?.p.disconnectAsync().catch(() => {});
       json(200, { ok: true });
     } else {
-      json(404, { error: 'unknown (this helper is read-only and has no write endpoint)' });
+      json(404, { error: 'unknown endpoint' });
     }
   } catch (e) {
     json(500, { error: e.message });

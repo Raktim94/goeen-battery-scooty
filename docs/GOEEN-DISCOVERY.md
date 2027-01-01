@@ -27,3 +27,13 @@ Read-only probe from a Mac (scan, connect, list services, passive listen). Nothi
 4. Share the log and your notes. Requests and replies can then be matched to the numbers the app showed, and a read-only adapter written and tested.
 
 This only records your own phone talking to your own scooter. It does not bypass any authentication.
+
+## Update: the battery's BMS was found (2027-01-01)
+
+A second Bluetooth device sits next to the scooter, named like `512-260818-xxxxxx` (the middle group is its production date, 2026-08-18, which the BMS itself also reports; the last group is a serial-style number, masked here).
+
+- Advertises service `ff00`; has `ff01` (read, notify) and `ff02` (read, write-without-response). That is the layout of the open **JBD / Xiaoxiang** BMS protocol.
+- The app's JBD adapter decoded it without a single bad frame: 24 cells, about 80.3 V, cell spread 2 mV, 3 temperature sensors, no active protections, 40 Ah full capacity, firmware 8.2.
+- The adapter stays marked **unverified** until the owner confirms the numbers match the official Goeen app.
+
+The `Goeen-BLE_xxxxxx` module is a separate device (vendor services `fff0` and `ae00`) and is still undecoded.

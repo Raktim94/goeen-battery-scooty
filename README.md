@@ -19,7 +19,7 @@ So **live values from the scooter cannot be shown yet**. The app does not guess 
 
 ## See it live now (Mac helper)
 
-`scooter-bms` also starts a small read-only Bluetooth helper on this Mac. In the app open **Connect → Mac helper → Scan nearby**, pick the Goeen device, then **Watch live**. It shows the real link (status, how often the module hangs up, what it says about itself, every byte it sends). It works even when Chrome says Bluetooth is disabled. The helper has no write endpoint and only answers pages from `localhost`.
+`scooter-bms` also starts a small read-only Bluetooth helper on this Mac. In the app open **Connect → Mac helper → Scan nearby**, pick the Goeen device, then **Watch live**. It shows the real link (status, how often the module hangs up, what it says about itself, every byte it sends). It works even when Chrome says Bluetooth is disabled. Its only write is two fixed read requests of the open JBD protocol (allowlisted by exact bytes; everything else is refused), and it only answers pages from `localhost`.
 
 ## Mac: install and run
 

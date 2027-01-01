@@ -4,7 +4,7 @@ import type { DeviceInfo, GattService, Link, Transport } from './transport';
 /**
  * Talks to the read-only Bluetooth helper that `npm start` runs on the same Mac
  * (scripts/bridge.mjs). Used when the browser's own Bluetooth is blocked or unavailable.
- * The helper has no write endpoint, so this transport cannot send anything to a device.
+ * The helper only accepts two fixed read-request frames, so nothing else can be sent to a device.
  */
 type Ev =
   | { type: 'device'; id: string; name?: string; rssi?: number; services: string[] }
@@ -89,8 +89,10 @@ export const bridgeTransport: Transport = {
         subs.push(h);
         await post('/ble/subscribe', { id: deviceId, service, characteristic });
       },
-      async write() {
-        throw new Error('The Mac helper is read-only and cannot send data to the scooter.');
+      async write(service, characteristic, bytes) {
+        // The helper refuses anything except two fixed read requests.
+        const hex = Array.from(bytes, (x) => x.toString(16).padStart(2, '0')).join('');
+        await post('/ble/write', { id: deviceId, service, characteristic, hex });
       },
       async read(service, characteristic) {
         return fromHex((await post<{ hex: string }>('/ble/read', { id: deviceId, service, characteristic })).hex);
